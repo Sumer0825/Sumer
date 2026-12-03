@@ -218,6 +218,8 @@ catch (e) { document.documentElement.classList.add('in-frame'); }
   .col-left { flex: 1 1 0; min-width: 0; }
   .col-right { flex: 1 1 0; min-width: 0; }
   .col-right .card { margin-bottom: 0; }
+  /* v144：趋势图移入右栏后，右栏有两张卡 → 卡与卡之间留间距 */
+  .col-right .card + .card { margin-top: 18px; }
 
   /* 数量条 + 翻页 */
   .hist-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
@@ -271,6 +273,7 @@ catch (e) { document.documentElement.classList.add('in-frame'); }
   @media (max-width: 860px) {
     .layout { flex-direction: column; align-items: stretch; }   /* 竖排时列宽=容器宽，避免被图表内容撑开 */
     .col-right .card { margin-bottom: 18px; }
+    .col-right .card + .card { margin-top: 0; }   /* 竖排时用 margin-bottom 就够，别叠加 */
   }
   @media (max-width: 520px) {
     .stats { grid-template-columns: repeat(2, 1fr); }
@@ -322,6 +325,118 @@ catch (e) { document.documentElement.classList.add('in-frame'); }
 /* 被门户 iframe 嵌入时：顶部安全区由门户顶栏负责，本页不再重复避让（防止标题上方出现大段空白） */
 html.in-frame body { padding-top: 24px; }
 html.in-frame header { padding-top: 0; }
+★ v143：右栏「历史记录」改日历（结构照抄 budget.html 的日历视图）
+     —— 只改呈现方式；刚需蓝 / 非刚需红（按需求），
+        圆圈底色：色相 = 与目标的关系（红=高于目标 / 绿=低于目标 / 蓝=正好达标），深浅 = 偏离目标的幅度
+     ================================================================ */
+  .cal-top { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
+  .cal-switch { display:inline-flex; gap:4px; padding:3px; background:#eef1f7; border-radius:999px; }
+  .cal-switch button {
+    border:0; background:transparent; padding:7px 15px; border-radius:999px; cursor:pointer;
+    font-size:13px; font-weight:600; color:var(--muted); font-family:inherit;
+    transition:color .15s var(--ease-soft), background .15s var(--ease-soft);
+  }
+  .cal-switch button.on { background:#fff; color:var(--text); box-shadow:0 1px 3px rgba(31,39,51,.12); }
+  .cal-legend { margin-left:auto; display:flex; align-items:center; gap:14px; font-size:12px; color:var(--muted); }
+  .cal-legend i { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; vertical-align: 0; }
+
+  /* ★ minmax(0,1fr) 而不是 1fr ——
+     1fr 的列最小尺寸是 min-content（圆圈 32px + padding），
+     窄屏（320px）下可用列宽不足时网格会被撑出视口 → 整页横向滚动。
+     minmax(0,1fr) 允许列收窄，再配合窄屏缩小圆圈即可。 */
+  .cal-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:2px 6px; }
+  .cal-wd { text-align:center; font-size:11.5px; color:var(--muted); padding:2px 0 6px; }
+  .cal-cell {
+    border:0; background:transparent; padding:4px 2px 6px; border-radius:16px; cursor:pointer;
+    font-family:inherit; display:flex; flex-direction:column; align-items:center; gap:2px;
+    /* ★ 统一格子高度（预留两行金额）——
+       否则「某天有两笔」的行会把整行撑高，整月参差不齐、留白很大。
+       金额绝对定位贴在圆圈下方，格子高度就固定了。 */
+    position:relative; min-height:74px;
+    transition:background .15s var(--ease-soft);
+  }
+  .cal-cell:hover { background:rgba(79,124,255,.06); }
+  .cal-cell.out { opacity:.3; cursor:default; }
+  .cal-cell.out:hover { background:transparent; }
+  .cal-cell.future { cursor:default; }
+  .cal-cell.future:hover { background:transparent; }
+  .cal-cell.future .cd-num { color:var(--muted); font-weight:500; }
+  .cd-num {
+    width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    font-size:15px; font-weight:600; color:var(--text); background:transparent;
+    font-variant-numeric:tabular-nums; transition:box-shadow .15s var(--ease-soft), background .15s var(--ease-soft);
+  }
+  .cal-cell.has .cd-num { background:rgba(79,124,255,.13); color:var(--text); font-weight:600; }
+  /* 没记账的日子（过去的空白日也算）统一调灰 ——
+     否则「5 号」这种没记账的过去日是粗黑字，比真正记了账的日子还重，容易误读。 */
+  .cal-cell:not(.has) .cd-num { color:var(--muted); font-weight:500; }
+  .cal-cell.today .cd-num { color:var(--primary); }
+  .cal-cell.sel .cd-num { box-shadow:0 0 0 2px var(--primary); background:rgba(79,124,255,.2); color:var(--text); }
+  .cal-amts {
+    position:absolute; left:0; right:0; top:41px;
+    display:flex; flex-direction:column; align-items:center; gap:0; min-height:14px;
+  }
+  .ca { font-style:normal; font-size:11px; line-height:1.35; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .ca.need { color:var(--primary); }
+  /* 非刚需 = 粉紫（--extra），与原表格的「非刚需」徽章同一色；
+     红色 --danger 专门留给「超支」，两种语义不再打架 */
+  .ca.extra { color:var(--success); }
+  .ca.more { color:var(--muted); }
+
+  .cal-detail { margin-top:16px; border-top:1px solid var(--line); padding-top:14px; }
+  /* ---------- v143：体重簿右栏日历 ---------- */
+  .cal-nav-btn {
+    border: 1px solid var(--line); background: #fff; color: var(--text);
+    border-radius: 8px; padding: 3px 11px; font-size: 15px; line-height: 1.3; cursor: pointer;
+  }
+  .cal-nav-btn:hover { border-color: var(--primary); color: var(--primary); }
+  .cal-title { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 96px; text-align: center; }
+  .cal-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
+  .cal-legend { display: flex; align-items: center; gap: 13px; font-size: 11.5px; color: var(--muted); flex-wrap: wrap; }
+  .cal-top { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-bottom: 13px; }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px 5px; }
+  .cal-wd { text-align: center; font-size: 11.5px; color: var(--muted); padding: 2px 0 5px; }
+  .cal-cell {
+    border: 0; background: transparent; padding: 4px 2px 5px; border-radius: 9px;
+    min-height: 56px; display: flex; flex-direction: column; align-items: center;
+    cursor: pointer; font-family: inherit;
+  }
+  .cal-cell:hover:not(.out):not(.future) { background: rgba(79,124,255,.06); }
+  .cal-cell.out { opacity: .3; cursor: default; }
+  .cal-cell.out:hover, .cal-cell.future:hover { background: transparent; }
+  .cal-cell.future { cursor: default; }
+  .cal-cell.future .cd-num { color: var(--muted); font-weight: 500; }
+  .cd-num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 25px; height: 25px; border-radius: 50%; font-size: 12.5px; font-weight: 600;
+    color: var(--muted); font-variant-numeric: tabular-nums;
+  }
+  .cal-cell.has .cd-num { color: var(--text); font-weight: 600; background: transparent; }
+  /* 日期数字不再带底色 —— 底色统一由**体重值标签**承担（颜色越重越红），
+     避免「数字一层蓝、体重一层红」两套底色打架。 */
+  .cal-cell:not(.has) .cd-num { color: var(--muted); font-weight: 500; }
+  .cal-cell.today .cd-num { color: var(--primary); }
+  .cal-cell.sel .cd-num { box-shadow: 0 0 0 2px var(--primary); color: var(--text); }
+  /* 体重值标签：早=蓝 / 中=橙 / 晚=绿 */
+  .wv { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; justify-content: center; }
+  .wv i {
+    font-style: normal; font-size: 10.5px; font-weight: 700; padding: 1px 5px; border-radius: 5px;
+    background: rgba(79,124,255,.15); color: var(--text); font-variant-numeric: tabular-nums;
+  }
+  .wv i.seg-晚 { background: rgba(43,191,122,.22); color: #127a4d; }
+  .wv i.seg-中 { background: rgba(255,160,40,.26); color: #8a5a10; }
+  .wv i.more { background: transparent; color: var(--muted); font-weight: 600; }
+  .wv i.wm { color: #e02020; font-weight: 800; }   /* 本周最重（原表就有这条规则） */
+  .cal-detail { margin-top: 11px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .cd-empty { font-size: 12.5px; color: var(--muted); text-align: center; padding: 14px 0; }
+  .cd-row { display: flex; align-items: center; gap: 10px; padding: 7px 2px; border-bottom: 1px dashed #eef1f6; }
+  .cd-row:last-child { border-bottom: 0; }
+  .cd-row .w { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .cd-row .w.wm { color: #e02020; }
+  .cd-row .g { font-size: 11.5px; color: var(--muted); }
+  .cd-row .n { font-size: 11.5px; color: var(--muted); flex: 1; min-width: 0; overflow: hidden;
+                text-overflow: ellipsis; white-space: nowrap; }
+  .cd-row .del { margin-left: auto; flex: none; }
 </style>
 </head>
 <body>
@@ -411,12 +526,6 @@ html.in-frame header { padding-top: 0; }
     </form>
   </section>
 
-  <!-- 趋势图 -->
-  <section class="card">
-    <div class="chart-head"><h2>体重趋势</h2><span class="chart-hint" id="chart-hint" style="display:none">↔ 左右滑动查看</span></div>
-    <div class="chart-wrap"><div class="chart-yaxis" id="chart-yaxis"></div><div class="chart-scroll" id="chart-scroll"><div class="chart-box"><svg class="chart" id="chart" width="700" height="220"></svg></div></div></div>
-    <div id="cheer-c-slot"></div>
-  </section>
   </div><!-- /col-left -->
 
   <!-- 历史（右侧） -->
@@ -428,8 +537,29 @@ html.in-frame header { padding-top: 0; }
         <div class="count-bar" id="count-bar"></div>
       </div>
     </div>
-    <div id="history"></div>
-    <div class="pager" id="pager"></div>
+    <!-- ★ v143：右栏改为日历视图（原表格视图的代码保留在 renderHistory 里，需要时可回退） -->
+    <div class="cal-top">
+      <button class="cal-nav-btn" id="cal-prev" title="上一月">‹</button>
+      <span class="cal-title" id="cal-title">—</span>
+      <button class="cal-nav-btn" id="cal-next" title="下一月">›</button>
+      <button type="button" class="btn-line" id="cal-today">回到今天</button>
+      <div class="cal-legend">
+        <span><i style="background:rgba(255,93,108,.32)"></i>高于目标</span>
+        <span><i style="background:rgba(79,124,255,.22)"></i>正好达标</span>
+        <span><i style="background:rgba(43,191,122,.26)"></i>低于目标</span>
+        <span>颜色越深 = 偏离目标越多</span>
+        <span style="color:#e02020">红字 = 本周最重</span>
+      </div>
+    </div>
+    <div class="cal-grid" id="cal-grid"></div>
+    <div class="cal-detail" id="cal-detail"></div>
+  </section>
+
+  <!-- ★ v144：体重趋势从左栏移到右栏日历下方（两栏等宽，图表宽度计算不受影响） -->
+  <section class="card">
+    <div class="chart-head"><h2>体重趋势</h2><span class="chart-hint" id="chart-hint" style="display:none">↔ 左右滑动查看</span></div>
+    <div class="chart-wrap"><div class="chart-yaxis" id="chart-yaxis"></div><div class="chart-scroll" id="chart-scroll"><div class="chart-box"><svg class="chart" id="chart" width="700" height="220"></svg></div></div></div>
+    <div id="cheer-c-slot"></div>
   </section>
   </div><!-- /col-right -->
   </div><!-- /layout -->
@@ -537,6 +667,12 @@ function toast(msg) {
 
 // 目标体重不进 Excel（那是页面设置项），单独存本机；默认 106 斤（53kg）
 const GOAL_DEFAULT = 53;   // kg，等价 106 斤
+/* ★ v143：日历视图的状态（月份 / 选中日）。
+   ⚠️ 必须声明在这里 —— 脚本在下方有一处**顶层同步调用 render()**，
+      把 let 放在函数后面会触发 TDZ（Cannot access 'calMonth' before initialization），
+      日历整个渲染不出来（同 time.html 踩过的坑）。 */
+let calMonth = '';    // 当前显示的月份 'YYYY-MM'
+let calSel = '';      // 选中的日期 'YYYY-MM-DD'
 const goalOf = () => { const g = parseFloat(localStorage.getItem('weight_goal')); return isNaN(g) ? GOAL_DEFAULT : g; };
 
 // 旧数据迁移：早期版本把时段（早/中/晚）存在 note 里，挪到 seg 字段
@@ -868,7 +1004,7 @@ function render() {
   } else { gf.style.width = '0%'; gt.textContent = '未设置目标体重'; }
 
   drawChart(data);
-  renderHistory(data);
+  renderCal(data);          // ★ v143：右栏改为日历（原表格视图保留在 renderHistory 里）
   renderCheer(data, goal);
 }
 
@@ -1033,8 +1169,15 @@ function pageList(cur, pages) {
   return out;
 }
 
+/* ★ v143：删除判定 —— 抽成共享函数，**判定条件一字未改**。
+   现状是 `const canDel = d.date === today;`（只有当天可删，其余 disabled 并提示
+   「超过 24 小时，不可删除」），删除按 (日期, 时段) 定位。
+   现在表格视图与日历明细面板共用同一个判定，日历不会成为第二条删除路径的例外。 */
+function canDelete(date) { return date === todayStr(); }
+
 function renderHistory(data) {
   const box = $('history');
+  if (!box) return;                 // v143：右栏已改成日历，表格视图保留但不再渲染
   const total = data.length;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   if (curPage > pages) curPage = pages;
@@ -1064,7 +1207,7 @@ function renderHistory(data) {
   } else {
     let html = '<table><thead><tr><th>日期</th><th>时段</th><th>体重</th><th>目标</th><th>备注</th><th></th></tr></thead><tbody>';
     items.forEach(d => {
-      const canDel = d.date === today;   // 仅当前自然日（24 小时内）可删
+      const canDel = canDelete(d.date);   // 仅当前自然日（24 小时内）可删 —— 判定与原逻辑一致
       const isMax = weekMaxSet.has(d);   // 本周最大体重
       html += `<tr><td>${esc(d.date)}</td><td><span class="seg-tag ${segCls(d.seg)}">${esc(d.seg || '早')}</span></td><td class="${isMax ? 'week-max' : ''}"><b>${fmt(K2J(d.weight))}</b> 斤</td><td>${fmt(K2J(d.goal || GOAL_DEFAULT))} 斤</td>`;
       html += `<td class="note">${esc(d.note || '')}</td>`;
@@ -1103,6 +1246,162 @@ function renderHistory(data) {
   pager.querySelectorAll('.pg:not([disabled])').forEach(b => b.onclick = () => { curPage = parseInt(b.dataset.pg, 10); render(); });
   const sel = $('pg-size');
   if (sel) sel.onchange = () => { pageSize = parseInt(sel.value, 10); curPage = 1; render(); };
+}
+
+/* ================================================================
+   ★ v143：右栏日历视图
+   ------------------------------------------------------------
+   结构照抄 budget.html 的「每日记录 · 日历视图」：
+     .cal-top（翻月 / 回到今天 / 图例）→ .cal-grid（7 列）→ .cal-detail（当天明细）
+   颜色规则（用户拍板）：
+     · 色相 = 与目标的关系 —— 红=高于目标、绿=低于目标、蓝=正好达标
+     · 深浅 = 偏离目标的幅度（越偏离越深）
+   原表的「本周最重 → 红字加粗」规则沿用。
+   ⚠️ 日期一律用本地年月日拼字符串，**不能用 toISOString()**（东八区会整体偏一天）。
+   ================================================================ */
+const SEG_ORDER = { '早': 0, '中': 1, '晚': 2 };
+const segRank = s => (SEG_ORDER[s] === undefined ? 9 : SEG_ORDER[s]);
+function calYmd(y, m, d) {
+  return y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+}
+/** 该条记录的目标体重（斤）—— 记录自带 goal 就用它，否则用全局目标 */
+function calGoalJin(d) { return K2J(d.goal || goalOf()); }
+/** 格子底色：色相按与目标的关系，深浅按偏离幅度 */
+function calTint(d) {
+  const dev = K2J(d.weight) - calGoalJin(d);
+  const ratio = Math.min(1, Math.abs(dev) / 6);          // 偏离 6 斤为满格
+  const alpha = (0.10 + 0.26 * ratio).toFixed(3);
+  if (dev > 0.05) return 'rgba(255,93,108,' + alpha + ')';   // 高于目标 → 红
+  if (dev < -0.05) return 'rgba(43,191,122,' + alpha + ')';  // 低于目标 → 绿
+  return 'rgba(79,124,255,' + alpha + ')';                   // 正好达标 → 蓝
+}
+/** 本月最重（沿用原表规则：最新 7 条内按自然周取每周最大） */
+function calWeekMaxSet(data) {
+  const set = new Set();
+  const scope = [...data].reverse().slice(0, 7);
+  const wkMax = {};
+  scope.forEach(d => {
+    const k = isoWeekKey(d.date);
+    if (!(k in wkMax) || d.weight > wkMax[k]) wkMax[k] = d.weight;
+  });
+  scope.forEach(d => { if (d.weight === wkMax[isoWeekKey(d.date)]) set.add(d); });
+  return set;
+}
+/** 生成一个月的格子（上下月补位用本地年月日拼，避免时区偏移） */
+function calCells(month) {
+  const y = +month.slice(0, 4), m = +month.slice(5, 7);
+  const cells = [];
+  const fd = new Date(y, m - 1, 1).getDay();
+  for (let i = 0; i < fd; i++) {
+    const d = new Date(y, m - 1, 1 - (fd - i));
+    cells.push({ iso: calYmd(d.getFullYear(), d.getMonth() + 1, d.getDate()), out: true });
+  }
+  const dim = new Date(y, m, 0).getDate();
+  for (let d = 1; d <= dim; d++) cells.push({ iso: calYmd(y, m, d), out: false });
+  let n = 0;
+  while (cells.length % 7 !== 0) {
+    const d = new Date(y, m, 1 + n++);
+    cells.push({ iso: calYmd(d.getFullYear(), d.getMonth() + 1, d.getDate()), out: true });
+  }
+  return cells;
+}
+/** 渲染日历 */
+function renderCal(data) {
+  const box = $('cal-grid');
+  if (!box) return;
+  const today = todayStr();
+  if (!calMonth) calMonth = today.slice(0, 7);
+  const byDay = {};
+  data.forEach(d => { if (d.date.slice(0, 7) === calMonth) (byDay[d.date] = byDay[d.date] || []).push(d); });
+  const inMonth = Object.keys(byDay).sort();
+  // 选中的日期必须落在当前月，否则重选：
+  //   · 今天在本月且今天有记录 → 选今天
+  //   · 今天在本月但今天还没称（常见！）→ 落到本月最后一条记录
+  //   · 切月后 → 落到该月最后一条记录；该月没记录就不选
+  if (!calSel || calSel.slice(0, 7) !== calMonth) {
+    if (today.slice(0, 7) === calMonth) {
+      calSel = byDay[today] ? today : (inMonth.length ? inMonth[inMonth.length - 1] : today);
+    } else {
+      calSel = inMonth.length ? inMonth[inMonth.length - 1] : '';
+    }
+  }
+  const monthCount = Object.keys(byDay).length;
+  $('count-bar').textContent = data.length
+    ? `共 ${data.length} 条 · 本月 ${monthCount} 天有记录`
+    : '共 0 条';
+  $('cal-title').textContent = calMonth.slice(0, 4) + ' 年 ' + (+calMonth.slice(5, 7)) + ' 月';
+
+  const weekMax = calWeekMaxSet(data);
+  let html = ['日', '一', '二', '三', '四', '五', '六'].map(w => `<div class="cal-wd">${w}</div>`).join('');
+  calCells(calMonth).forEach(c => {
+    const recs = (byDay[c.iso] || []).slice().sort((a, b) => segRank(a.seg) - segRank(b.seg));
+    const cls = ['cal-cell'];
+    if (c.out) cls.push('out');
+    else if (c.iso > today) cls.push('future');
+    if (recs.length) cls.push('has');
+    if (c.iso === today) cls.push('today');
+    if (c.iso === calSel) cls.push('sel');
+    let vals = '';
+    if (recs.length) {
+      // 每一段各按**自己的**体重值上色（同一格子里早晚两段可能一个超标一个达标）
+      vals = '<span class="wv">' + recs.slice(0, 2).map(r =>
+        `<i class="${weekMax.has(r) ? 'wm' : ''}" style="background:${calTint(r)}"
+            title="${esc(r.seg || '早')} ${fmt(K2J(r.weight))} 斤">${fmt(K2J(r.weight))}</i>`).join('')
+        + (recs.length > 2 ? `<i class="more">+${recs.length - 2}</i>` : '') + '</span>';
+    }
+    html += `<button type="button" class="${cls.join(' ')}" data-date="${c.iso}"${(c.out || c.iso > today) ? ' disabled' : ''}>
+      <span class="cd-num">${+c.iso.slice(8, 10)}</span>${vals}</button>`;
+  });
+  box.innerHTML = html;
+  box.querySelectorAll('.cal-cell:not([disabled])').forEach(b => {
+    b.onclick = () => { calSel = b.dataset.date; renderCal(data); renderDayDetail(data); };
+  });
+  renderDayDetail(data);
+
+  // 翻月 / 回到今天
+  const shift = n => {
+    const y = +calMonth.slice(0, 4), m = +calMonth.slice(5, 7) + n;
+    const ny = y + Math.floor((m - 1) / 12), nm = ((m - 1) % 12 + 12) % 12 + 1;
+    calMonth = calYmd(ny, nm, 1).slice(0, 7);
+    calSel = '';
+    renderCal(data);
+  };
+  $('cal-prev').onclick = () => shift(-1);
+  $('cal-next').onclick = () => shift(1);
+  $('cal-today').onclick = () => { calMonth = today.slice(0, 7); calSel = today; renderCal(data); };
+}
+/** 选中日的明细（删除按钮规则与原表一致：只有当天能删） */
+function renderDayDetail(data) {
+  const box = $('cal-detail');
+  if (!box) return;
+  if (!calSel) { box.innerHTML = '<div class="cd-empty">点日历上的<b>日期数字</b>，这里展开当天的记录</div>'; return; }
+  const recs = data.filter(d => d.date === calSel).sort((a, b) => segRank(a.seg) - segRank(b.seg));
+  if (!recs.length) { box.innerHTML = `<div class="cd-empty">${calSel} 没有记录</div>`; return; }
+  const canDel = canDelete(calSel);          // ★ 与原表完全相同的判定
+  const weekMax = calWeekMaxSet(data);
+  let h = `<div style="font-size:12.5px;font-weight:800;margin-bottom:4px">${calSel} 的记录</div>`;
+  recs.forEach(r => {
+    const isMax = weekMax.has(r);
+    h += `<div class="cd-row">
+      <span class="seg-tag ${segCls(r.seg)}">${esc(r.seg || '早')}</span>
+      <span class="w${isMax ? ' wm' : ''}">${fmt(K2J(r.weight))} 斤</span>
+      <span class="g">目标 ${fmt(K2J(r.goal || GOAL_DEFAULT))} 斤</span>
+      <span class="n">${esc(r.note || '')}</span>
+      ${canDel
+        ? `<button class="del" data-date="${esc(r.date)}" data-seg="${esc(r.seg || '早')}">删除</button>`
+        : `<button class="del" disabled title="超过 24 小时，不可删除">删除</button>`}
+    </div>`;
+  });
+  box.innerHTML = h;
+  // 删除：按 日期+时段 定位（同一天早/晚两条可分别删除）—— 与原表一致
+  box.querySelectorAll('.del:not([disabled])').forEach(b => {
+    b.onclick = () => {
+      if (confirm(`删除 ${b.dataset.date} ${b.dataset.seg} 的记录？`)) {
+        persist(DATA.filter(x => !(x.date === b.dataset.date && (x.seg || '早') === b.dataset.seg)))
+          .then(() => { render(); toast(`✓ 已删除 ${b.dataset.date} ${b.dataset.seg} 的记录`); });
+      }
+    };
+  });
 }
 
 $('form').onsubmit = async e => {
@@ -1376,6 +1675,6 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 
 refresh();
 </script>
-<div class="ver">v38</div>
+<div class="ver">v40 · 趋势图移右栏</div>
 </body>
 </html>
